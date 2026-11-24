@@ -123,6 +123,9 @@ function App() {
   const [reservations, setReservations] = useState<any[]>([]);
   const [selectedTable, setSelectedTable] = useState<number | null>(null);
   const [revenue, setRevenue] = useState<any>(null);
+  const [dashboardDataState, setDashboardDataState] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [form, setForm] = useState<any>({});
   const [publicMenu, setPublicMenu] = useState<any>(null);
@@ -185,6 +188,10 @@ function App() {
   }, []);
   const load = async (u = user) => {
     if (!u) return;
+    if (dashboardDataState !== "ready") {
+      setDashboardDataState("loading");
+      setNotice("");
+    }
     try {
       const m = await api("/api/catalog/me");
       setRestaurant(m.restaurant);
@@ -202,7 +209,9 @@ function App() {
         setRevenue(await api(`/api/orders/${m.restaurant.id}/revenue`));
         setCampaigns(await api(`/api/orders/${m.restaurant.id}/promotions`));
       }
+      setDashboardDataState("ready");
     } catch (e: any) {
+      setDashboardDataState("error");
       if (e.message === "Please sign in again") {
         localStorage.clear();
         setUser(null);
@@ -1192,13 +1201,74 @@ function App() {
         ? "Menu"
         : page === "promotions"
           ? "Promotions"
-          : "Online bookings";
+          : "Reservations";
+  const dashboardTableCount = Number(restaurant?.tableCount || 0);
+  const dashboardOccupiedTables = new Set(
+    (tables.occupied || []).map((table: any) => Number(table.tableNumber)),
+  );
+  const dashboardReservedTables = new Set(
+    (tables.reserved || []).map((table: any) => Number(table.tableNumber)),
+  );
+  const dashboardUsedTables = new Set([
+    ...dashboardOccupiedTables,
+    ...dashboardReservedTables,
+  ]);
+  const dashboardAvailableTables = Math.max(
+    0,
+    dashboardTableCount - dashboardUsedTables.size,
+  );
+  const dashboardUpcomingReservations = reservations.filter(
+    (booking) => new Date(booking.startAt).getTime() > Date.now(),
+  ).length;
+  const dashboardDayMinor = Number(revenue?.dayMinor || 0);
+  const dashboardDayOrders = Number(revenue?.dayOrders || 0);
+  const dashboardAverageOrder =
+    dashboardDayOrders > 0
+      ? Math.round(dashboardDayMinor / dashboardDayOrders)
+      : null;
+  const dashboardRecentOrders = orders.slice(0, 100);
+  const dashboardOrderSources = dashboardRecentOrders.reduce(
+    (counts: { inStore: number; online: number }, order: any) => {
+      counts[order.channel === "ONLINE" ? "online" : "inStore"] += 1;
+      return counts;
+    },
+    { inStore: 0, online: 0 },
+  );
+  const dashboardOrderTotal =
+    dashboardOrderSources.inStore + dashboardOrderSources.online;
+  const dashboardRingLength = 2 * Math.PI * 44;
+  const dashboardInStoreArc = dashboardOrderTotal
+    ? (dashboardOrderSources.inStore / dashboardOrderTotal) *
+      dashboardRingLength
+    : 0;
+  const dashboardOnlineArc = dashboardOrderTotal
+    ? (dashboardOrderSources.online / dashboardOrderTotal) *
+      dashboardRingLength
+    : 0;
+  const dashboardPopularDishes = dashboardRecentOrders
+    .filter((order: any) => order.status === "PAID")
+    .reduce<Record<string, number>>((counts, order: any) => {
+      for (const item of order.items || []) {
+        counts[item.name] = (counts[item.name] || 0) + Number(item.quantity);
+      }
+      return counts;
+    }, {});
+  const dashboardTopDishes = Object.entries(dashboardPopularDishes)
+    .map(([name, quantity]) => ({ name, quantity }))
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, 5);
+  const dashboardTopDishQuantity = Math.max(
+    1,
+    ...dashboardTopDishes.map((dish) => dish.quantity),
+  );
   return (
     <main
       className={
         page === "pos" ? "appShell posShell" : "appShell dashboardShell"
       }
-      data-ui={page === "pos" ? "pos" : undefined}
+      data-ui={
+        page === "pos" ? "pos" : page === "dashboard" ? "dashboard" : undefined
+      }
     >
       {page !== "pos" && (
         <aside className="sideNav">
@@ -1234,7 +1304,7 @@ function App() {
               onClick={() => go("settings")}
               className={page === "settings" ? "active" : ""}
             >
-              <Settings /> Online bookings
+              <CalendarDays /> Reservations
             </button>
           </div>
           <div className="sideBottom">
@@ -1275,6 +1345,31 @@ function App() {
                 <span>{user?.email}</span>
                 <button className="textButton" onClick={logout}>
                   <LogOut size={15} /> Sign out
+                </button>
+              </div>
+            </>
+          ) : page === "dashboard" ? (
+            <>
+              <div className="dashboardWelcome">
+                <h1>Dashboard</h1>
+                <p>{restaurant?.name || user?.restaurantName}</p>
+              </div>
+              <div className="topActions dashboardTopActions">
+                <span className="dashboardDate">
+                  {new Intl.DateTimeFormat(locale, {
+                    dateStyle: "medium",
+                    timeZone: timezone,
+                  }).format(new Date())}
+                </span>
+                <button className="subtleButton" onClick={() => load()}>
+                  Refresh
+                </button>
+                <button
+                  className="avatar topAvatar"
+                  aria-label="Reservation settings"
+                  onClick={() => go("settings")}
+                >
+                  {(user?.restaurantName || "P").slice(0, 1)}
                 </button>
               </div>
             </>
@@ -1801,116 +1896,351 @@ function App() {
           </div>
         )}
         {page === "dashboard" && (
-          <div className="contentPage">
-            <div className="pageHeading">
-              <div>
-                <p className="eyebrow">RESTAURANT BUSINESS</p>
-                <h1>{restaurant?.name || "Dashboard"}</h1>
-                <p className="muted">
-                  Revenue overview across orders recorded for this restaurant.
-                </p>
-              </div>
-              <button className="subtleButton" onClick={() => load()}>
-                Refresh
-              </button>
-            </div>
-            <div className="statsGrid revenuePeriods">
-              <article className="statCard">
-                <span>Today</span>
-                <b>{money(revenue?.dayMinor || 0)}</b>
-                <small>{revenue?.dayOrders || 0} paid sales</small>
-              </article>
-              <article className="statCard">
-                <span>This month</span>
-                <b>{money(revenue?.monthMinor || 0)}</b>
-                <small>{revenue?.monthOrders || 0} paid sales</small>
-              </article>
-              <article className="statCard">
-                <span>This year</span>
-                <b>{money(revenue?.yearMinor || 0)}</b>
-                <small>{revenue?.yearOrders || 0} paid sales</small>
-              </article>
-            </div>
-            <section className="panel addPanel">
-              <div>
-                <h2>Record a cash sale</h2>
-                <p>
-                  Use this when the restaurant does not use the POS at the
-                  counter.
-                </p>
-              </div>
-              <form
-                className="addForm"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  try {
-                    await api(`/api/orders/${restaurant.id}/manual-sale`, {
-                      method: "POST",
-                      body: JSON.stringify({
-                        amountMinor: Math.round(
-                          Number(form.saleAmount) * minorFactor,
-                        ),
-                        note: form.saleNote,
-                      }),
-                    });
-                    setField("saleAmount", "");
-                    setField("saleNote", "");
-                    await load();
-                  } catch (x: any) {
-                    setNotice(x.message);
-                  }
-                }}
-              >
-                <input
-                  required
-                  type="number"
-                  min="0.01"
-                  step="0.01"
-                  placeholder="Sale amount"
-                  value={form.saleAmount || ""}
-                  onChange={(e) => setField("saleAmount", e.target.value)}
-                />
-                <input
-                  placeholder="Note (optional)"
-                  value={form.saleNote || ""}
-                  onChange={(e) => setField("saleNote", e.target.value)}
-                />
-                <button className="primary">Record sale</button>
-              </form>
-            </section>
-            <section className="panel">
-              <div className="panelHeading">
-                <div>
-                  <h2>Recent sales and orders</h2>
-                  <p>Paid sales contribute to the revenue totals above.</p>
+          <div className="contentPage dashboardHome" data-ui="dashboard">
+            <section className="dashboardMetrics" aria-label="Today's performance">
+              <article className="dashboardKpi">
+                <div className="dashboardKpiLabel">
+                  <span>Paid sales today</span>
+                  <span className="dashboardKpiIcon sales">
+                    <Receipt size={18} />
+                  </span>
                 </div>
-              </div>
-              {orders.length ? (
-                orders.slice(0, 8).map((o) => (
-                  <div className="tableRow" key={o.id}>
-                    <span>
-                      <b>{o.customerName}</b>
-                      <small>
-                        {new Date(o.createdAt).toLocaleString(undefined, {
-                          timeZone: timezone,
-                        })}
-                      </small>
-                    </span>
-                    <span
-                      className={`status ${o.status === "PAID" ? "paid" : "pending"}`}
-                    >
-                      {o.status === "PAID" ? "Paid" : "Awaiting payment"}
-                    </span>
-                    <b>{money(o.totalMinor)}</b>
+                <strong>{revenue ? money(dashboardDayMinor) : "—"}</strong>
+                <small>
+                  {revenue
+                    ? `${dashboardDayOrders} paid ${dashboardDayOrders === 1 ? "order" : "orders"}`
+                    : dashboardDataState === "error"
+                      ? "Sales unavailable"
+                      : "Loading sales"}
+                </small>
+              </article>
+              <article className="dashboardKpi">
+                <div className="dashboardKpiLabel">
+                  <span>Paid orders today</span>
+                  <span className="dashboardKpiIcon orders">
+                    <ShoppingBag size={18} />
+                  </span>
+                </div>
+                <strong>{revenue ? dashboardDayOrders : "—"}</strong>
+                <small>
+                  {dashboardDataState === "error" && !revenue
+                    ? "Sales unavailable"
+                    : "Cash sales confirmed by staff"}
+                </small>
+              </article>
+              <article className="dashboardKpi">
+                <div className="dashboardKpiLabel">
+                  <span>Average paid sale</span>
+                  <span className="dashboardKpiIcon average">
+                    <Receipt size={18} />
+                  </span>
+                </div>
+                <strong>
+                  {dashboardAverageOrder === null
+                    ? "—"
+                    : money(dashboardAverageOrder)}
+                </strong>
+                <small>Today's paid sales divided by orders</small>
+              </article>
+              <article className="dashboardKpi">
+                <div className="dashboardKpiLabel">
+                  <span>Tables occupied</span>
+                  <span className="dashboardKpiIcon tables">
+                    <CalendarDays size={18} />
+                  </span>
+                </div>
+                <strong>
+                  {restaurant ? dashboardOccupiedTables.size : "—"}
+                </strong>
+                <small>
+                  {restaurant
+                    ? `of ${dashboardTableCount} configured tables`
+                    : dashboardDataState === "error"
+                      ? "Table status unavailable"
+                      : "Loading table status"}
+                </small>
+              </article>
+            </section>
+
+            <div className="dashboardMainGrid">
+              <section className="dashboardPanel recentOrdersPanel">
+                <header className="dashboardPanelHeader">
+                  <div>
+                    <h2>Recent orders</h2>
+                    <p>
+                      {dashboardRecentOrders.length
+                        ? `Latest ${dashboardRecentOrders.length} ${dashboardRecentOrders.length === 1 ? "order" : "orders"}`
+                        : "Orders recorded for this restaurant"}
+                    </p>
                   </div>
-                ))
-              ) : (
-                <div className="empty compact">
-                  <Receipt />
-                  <p>No sales recorded yet.</p>
+                </header>
+                {orders.length ? (
+                  <div className="dashboardOrders">
+                    <div className="dashboardOrderHead">
+                      <span>Order</span>
+                      <span>Customer</span>
+                      <span>Channel</span>
+                      <span>Status</span>
+                      <span>Total</span>
+                    </div>
+                    {dashboardRecentOrders.slice(0, 6).map((order: any) => (
+                      <div className="dashboardOrderRow" key={order.id}>
+                        <span className="orderIdentity">
+                          <b>#{String(order.id).slice(0, 8).toUpperCase()}</b>
+                          <small>
+                            {new Date(order.createdAt).toLocaleTimeString(
+                              undefined,
+                              { hour: "2-digit", minute: "2-digit", timeZone: timezone },
+                            )}
+                          </small>
+                        </span>
+                        <span className="orderCustomer">
+                          {order.customerName || "In-store sale"}
+                        </span>
+                        <span className="orderChannel">
+                          {order.channel === "ONLINE" ? "Online" : "In-store"}
+                        </span>
+                        <span
+                          className={`orderStatus ${order.status === "PAID" ? "paid" : "pending"}`}
+                        >
+                          {order.status === "PAID" ? "Paid" : "Awaiting payment"}
+                        </span>
+                        <b className="orderAmount">{money(order.totalMinor)}</b>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="dashboardEmpty">
+                    <Receipt size={21} />
+                    <p>
+                      {dashboardDataState === "error"
+                        ? "Could not load orders."
+                        : dashboardDataState === "loading"
+                          ? "Loading recent orders."
+                          : "No orders recorded yet."}
+                    </p>
+                    {dashboardDataState === "error" && (
+                      <button
+                        className="dashboardTextAction"
+                        onClick={() => load()}
+                      >
+                        Retry <ArrowRight size={15} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <section className="dashboardPanel servicePanel">
+                <header className="dashboardPanelHeader">
+                  <div>
+                    <h2>Live service</h2>
+                    <p>Tables and reservations</p>
+                  </div>
+                </header>
+                <div className="serviceRows">
+                  <div className="serviceRow">
+                    <span><i className="serviceDot available" /> Available tables</span>
+                    <b>{restaurant ? dashboardAvailableTables : "—"}</b>
+                  </div>
+                  <div className="serviceRow">
+                    <span><i className="serviceDot occupied" /> Occupied tables</span>
+                    <b>{restaurant ? dashboardOccupiedTables.size : "—"}</b>
+                  </div>
+                  <div className="serviceRow">
+                    <span><i className="serviceDot reserved" /> Upcoming reservations</span>
+                    <b>{restaurant ? dashboardUpcomingReservations : "—"}</b>
+                  </div>
+                  <div className="serviceRow">
+                    <span><i className="serviceDot dishes" /> Dishes available</span>
+                    <b>{restaurant ? dishes.filter((dish) => dish.available).length : "—"}</b>
+                  </div>
                 </div>
-              )}
-            </section>
+              </section>
+            </div>
+
+            <div className="dashboardLowerGrid">
+              <section className="dashboardPanel popularPanel">
+                <header className="dashboardPanelHeader">
+                  <div>
+                    <h2>Most ordered dishes</h2>
+                    <p>
+                      {dashboardRecentOrders.length
+                        ? `Paid line items in the latest ${dashboardRecentOrders.length} ${dashboardRecentOrders.length === 1 ? "order" : "orders"}`
+                        : "Paid line items in recent orders"}
+                    </p>
+                  </div>
+                  <button className="dashboardTextAction" onClick={() => go("menu")}>
+                    Menu <ArrowRight size={15} />
+                  </button>
+                </header>
+                {dashboardTopDishes.length ? (
+                  <div className="popularDishList">
+                    {dashboardTopDishes.map((dish) => (
+                      <div className="popularDish" key={dish.name}>
+                        <div className="popularDishLine">
+                          <b>{dish.name}</b>
+                          <span>{dish.quantity} sold</span>
+                        </div>
+                        <div className="popularDishTrack">
+                          <span
+                            style={{
+                              width: `${(dish.quantity / dashboardTopDishQuantity) * 100}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="dashboardEmpty compact">
+                    <Utensils size={20} />
+                    <p>
+                      {dashboardDataState === "error" && !dashboardRecentOrders.length
+                        ? "Could not load dish orders."
+                        : dashboardDataState === "loading" && !dashboardRecentOrders.length
+                          ? "Loading dish orders."
+                          : "Paid dish orders will appear here."}
+                    </p>
+                    {dashboardDataState === "error" && !dashboardRecentOrders.length && (
+                      <button
+                        className="dashboardTextAction"
+                        onClick={() => load()}
+                      >
+                        Retry <ArrowRight size={15} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+
+              <section className="dashboardPanel orderSourcePanel">
+                <header className="dashboardPanelHeader">
+                  <div>
+                    <h2>Order source</h2>
+                    <p>
+                      {dashboardDataState === "error" && !orders.length
+                        ? "Order data unavailable"
+                        : orders.length >= 100
+                          ? "Latest 100 orders"
+                          : `${orders.length} recent ${orders.length === 1 ? "order" : "orders"}`}
+                    </p>
+                  </div>
+                </header>
+                <div className="orderSourceContent">
+                  <div className="orderSourceRing">
+                    <svg viewBox="0 0 120 120" aria-hidden="true">
+                      <circle
+                        className="ringTrack"
+                        cx="60"
+                        cy="60"
+                        r="44"
+                        fill="none"
+                        strokeWidth="10"
+                      />
+                      <circle
+                        className="ringInStore"
+                        cx="60"
+                        cy="60"
+                        r="44"
+                        fill="none"
+                        strokeWidth="10"
+                        strokeDasharray={`${dashboardInStoreArc} ${dashboardRingLength - dashboardInStoreArc}`}
+                        transform="rotate(-90 60 60)"
+                      />
+                      <circle
+                        className="ringOnline"
+                        cx="60"
+                        cy="60"
+                        r="44"
+                        fill="none"
+                        strokeWidth="10"
+                        strokeDasharray={`${dashboardOnlineArc} ${dashboardRingLength - dashboardOnlineArc}`}
+                        strokeDashoffset={-dashboardInStoreArc}
+                        transform="rotate(-90 60 60)"
+                      />
+                    </svg>
+                    <strong>{dashboardOrderTotal}</strong>
+                  </div>
+                  <div className="orderSourceLegend">
+                    <div>
+                      <span>
+                        <i className="sourceDot inStore" /> In-store
+                      </span>
+                      <b>{dashboardOrderSources.inStore}</b>
+                    </div>
+                    <div>
+                      <span>
+                        <i className="sourceDot online" /> Online
+                      </span>
+                      <b>{dashboardOrderSources.online}</b>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section className="dashboardPanel cashSalePanel">
+                <header className="dashboardPanelHeader">
+                  <div>
+                    <h2>Record a cash sale</h2>
+                    <p>For a sale taken outside the POS</p>
+                  </div>
+                </header>
+                <form
+                  className="dashboardCashForm"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    try {
+                      await api(`/api/orders/${restaurant.id}/manual-sale`, {
+                        method: "POST",
+                        body: JSON.stringify({
+                          amountMinor: Math.round(
+                            Number(form.saleAmount) * minorFactor,
+                          ),
+                          note: form.saleNote,
+                        }),
+                      });
+                      setField("saleAmount", "");
+                      setField("saleNote", "");
+                      await load();
+                    } catch (x: any) {
+                      setNotice(x.message);
+                    }
+                  }}
+                >
+                  <label>
+                    Sale amount
+                    <input
+                      required
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={form.saleAmount || ""}
+                      onChange={(e) => setField("saleAmount", e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Note
+                    <input
+                      value={form.saleNote || ""}
+                      onChange={(e) => setField("saleNote", e.target.value)}
+                    />
+                  </label>
+                  <button className="primary" disabled={!restaurant}>
+                    Record sale
+                  </button>
+                </form>
+              </section>
+            </div>
+
+            <nav className="dashboardQuickActions" aria-label="Quick actions">
+              <button onClick={() => go("settings")}>
+                <Users size={17} /> Reservations
+              </button>
+              <button onClick={() => go("menu")}>
+                <Utensils size={17} /> Menu
+              </button>
+            </nav>
           </div>
         )}
         {(page === "menu" || page === "inventory") && (

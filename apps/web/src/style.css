@@ -192,3 +192,266 @@
 .posShell .navBadge{display:inline-grid;place-items:center;min-width:17px;height:17px;margin-left:4px;padding:0 4px;border-radius:9px;background:#dcece4;color:#276143;font-size:10px;font-weight:700}
 .posShell .posLayout.fullWorkspace{grid-template-columns:76px minmax(0,1fr)}
 @media(max-width:1100px) and (min-width:681px){.posShell .posLayout.fullWorkspace{grid-template-columns:68px minmax(0,1fr)}}
+
+/* Owner dashboard mapped to the DineDesk reference; POS keeps its own workspace styles. */
+.dashboardShell{--dash-green:#0d2c1f;--dash-border:#e5e7eb;--dash-ground:#f8fafc;display:flex;min-height:100vh;padding:0;background:var(--dash-ground)}
+.dashboardShell .sideNav{width:240px;padding:24px 16px 16px;background:var(--dash-green);color:#fff}
+.dashboardShell .sideNav .brand{color:#fff;letter-spacing:.04em}
+.dashboardShell .sideNav .brand small{color:#b4c9bd}
+.dashboardShell .sideNav .brandIcon{background:#1b4935;color:#e5f4e9;border-radius:8px}
+.dashboardShell .navGroup{margin-top:42px}
+.dashboardShell .navLabel,.dashboardShell .navGroup .navLabel{color:#a7beb0;letter-spacing:.06em;font-size:12px;font-weight:500}
+.dashboardShell .navGroup button,.dashboardShell .sideBottom>button{height:40px;border-radius:6px;color:#e4ede7;font-size:14px}
+.dashboardShell .navGroup button:hover,.dashboardShell .sideBottom>button:hover{background:#173d2b;color:#fff}
+.dashboardShell .navGroup button.active{background:#214c36;color:#fff;font-weight:600}
+.dashboardShell .sideNav .userChip{border-color:#31513f;color:#fff}
+.dashboardShell .sideNav .userChip small{color:#b4c9bd}
+.dashboardShell .sideNav .avatar{background:#315642;color:#fff}
+.dashboardShell .sideNav .sideBottom>button{color:#d5e2d9}
+.dashboardShell .mainColumn{min-height:100vh;margin:0;border:0;border-radius:0;background:var(--dash-ground);overflow-x:hidden}
+.dashboardShell .dashboardTopbar{height:80px;padding:0 28px;background:#fff}
+.dashboardWelcome h1{margin:0;color:#111827;font-size:22px;font-weight:600;letter-spacing:-.025em;line-height:1.2}
+.dashboardWelcome p{margin:4px 0 0;color:#6b7280;font-size:13px}
+.dashboardTopActions{gap:12px;color:#4b5563;font-size:13px}
+.dashboardDate{white-space:nowrap}
+.dashboardTopActions .subtleButton{height:36px;border-color:#e5e7eb;border-radius:7px;color:#374151}
+.dashboardTopActions .avatar{width:34px;height:34px;border:0;background:#e8f4ec;color:#176b3a}
+.dashboardShell .contentPage.dashboardHome{width:100%;max-width:none;margin:0;padding:24px 28px 30px}
+.dashboardMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.dashboardKpi{min-width:0;min-height:122px;padding:16px 18px;background:#fff;border:1px solid var(--dash-border);border-radius:12px}
+.dashboardKpiLabel{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#6b7280;font-size:13px}
+.dashboardKpiIcon{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:8px}
+.dashboardKpiIcon.sales{background:#e8f7ed;color:#16803c}
+.dashboardKpiIcon.orders{background:#fff1e8;color:#ea580c}
+.dashboardKpiIcon.average{background:#f8eefe;color:#a21caf}
+.dashboardKpiIcon.tables{background:#eaf1ff;color:#2563eb}
+.dashboardKpi>strong{display:block;margin-top:8px;color:#111827;font-size:25px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.dashboardKpi>small{display:block;margin-top:5px;color:#6b7280;font-size:12px;line-height:1.4}
+.dashboardMainGrid,.dashboardLowerGrid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);gap:16px;margin-bottom:16px;align-items:stretch}
+.dashboardPanel{min-width:0;overflow:hidden;background:#fff;border:1px solid var(--dash-border);border-radius:12px}
+.dashboardPanelHeader{min-height:58px;padding:13px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #eef0f2}
+.dashboardPanelHeader h2{margin:0;color:#111827;font-size:15px;font-weight:600}
+.dashboardPanelHeader p{margin:4px 0 0;color:#6b7280;font-size:12px}
+.dashboardTextAction{display:inline-flex;align-items:center;gap:6px;padding:6px 0;border:0;background:transparent;color:#16763b;font-size:12px;font-weight:600;white-space:nowrap}
+.dashboardTextAction:hover{color:#0d572b}
+.dashboardOrderHead,.dashboardOrderRow{display:grid;grid-template-columns:80px minmax(95px,1.25fr) 82px 112px 86px;align-items:center;gap:10px;padding:0 15px}
+.dashboardOrderHead{height:36px;color:#6b7280;font-size:11px}
+.dashboardOrderRow{min-height:45px;border-top:1px solid #f0f2f4;color:#374151;font-size:12px}
+.dashboardOrderRow>span,.dashboardOrderRow>b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.orderIdentity{display:flex;flex-direction:column;gap:3px}
+.orderIdentity b{color:#111827;font-size:12px;font-weight:600}
+.orderIdentity small{color:#6b7280;font-size:11px}
+.orderCustomer{color:#111827}
+.orderChannel{color:#4b5563}
+.orderStatus{width:max-content;padding:4px 7px;border-radius:5px;font-size:11px}
+.orderStatus.paid{background:#e8f7ed;color:#176b3a}
+.orderStatus.pending{background:#fff5e8;color:#8a4b08}
+.orderAmount{text-align:right;color:#111827;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.dashboardEmpty{min-height:118px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#6b7280;font-size:13px}
+.dashboardEmpty svg{color:#87938b}
+.dashboardEmpty p{margin:0}
+.dashboardEmpty.compact{min-height:110px}
+.serviceRows{padding:4px 16px 2px}
+.serviceRow{min-height:39px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #f0f2f4;color:#374151;font-size:12px}
+.serviceRow:last-child{border-bottom:0}
+.serviceRow>span{display:flex;align-items:center;gap:9px}
+.serviceRow>b{color:#111827;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.serviceDot,.sourceDot{width:9px;height:9px;display:inline-block;flex:none;border-radius:50%}
+.serviceDot.available,.sourceDot.inStore{background:#16a34a}
+.serviceDot.occupied{background:#2563eb}
+.serviceDot.reserved{background:#f97316}
+.serviceDot.dishes{background:#64748b}
+.orderSource{padding:10px 16px 14px;border-top:1px solid #eef0f2}
+.orderSourceTitle{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.orderSourceTitle h3{margin:0;color:#111827;font-size:13px;font-weight:600}
+.orderSourceTitle>span{color:#6b7280;font-size:11px}
+.orderSourceContent{min-height:108px;display:flex;align-items:center;gap:20px;padding-top:7px}
+.orderSourceRing{width:104px;height:104px;position:relative;flex:none}
+.orderSourceRing svg{width:100%;height:100%;overflow:visible}
+.orderSourceRing circle{stroke-linecap:butt}
+.ringTrack{stroke:#edf0f2}
+.ringInStore{stroke:#16803c}
+.ringOnline{stroke:#2563eb}
+.orderSourceRing strong{position:absolute;inset:0;display:grid;place-items:center;color:#111827;font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.orderSourceLegend{min-width:0;flex:1}
+.orderSourceLegend>div{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:7px 0;color:#374151;font-size:12px}
+.orderSourceLegend>div+div{border-top:1px solid #f0f2f4}
+.orderSourceLegend span{display:flex;align-items:center;gap:8px}
+.sourceDot.online{background:#2563eb}
+.orderSourceLegend b{color:#111827;font-variant-numeric:tabular-nums}
+.popularDishList{padding:7px 16px 13px}
+.popularDish{padding:8px 0}
+.popularDishLine{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:7px}
+.popularDishLine b{min-width:0;overflow:hidden;color:#111827;font-size:12px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.popularDishLine span{flex:none;color:#4b5563;font-size:12px;font-variant-numeric:tabular-nums}
+.popularDishTrack{height:5px;overflow:hidden;border-radius:5px;background:#edf0f2}
+.popularDishTrack span{height:100%;display:block;border-radius:5px;background:#16803c}
+.dashboardCashForm{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;padding:16px}
+.dashboardCashForm label{display:flex;flex-direction:column;gap:7px;color:#374151;font-size:12px;font-weight:500}
+.dashboardCashForm input{width:100%;height:40px;border:1px solid #d1d5db;border-radius:7px;background:#fff;padding:0 10px;color:#111827;font-size:14px}
+.dashboardCashForm .primary{grid-column:1/-1;width:max-content;min-width:132px;height:40px;border-radius:7px;background:#16803c;font-size:13px}
+.dashboardCashForm .primary:hover{background:#116b31}
+.dashboardShell .primary{background:#16803c}
+.dashboardShell .primary:hover{background:#116b31}
+.dashboardQuickActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dashboardQuickActions button{min-height:46px;display:flex;align-items:center;justify-content:center;gap:9px;border:1px solid #dfe6e2;border-radius:8px;background:#fff;color:#25633b;font-size:13px;font-weight:500}
+.dashboardQuickActions button:hover{border-color:#a9cbb5;background:#f6faf7}
+.dashboardQuickActions button:focus-visible,.dashboardTextAction:focus-visible{outline:3px solid #82c99a;outline-offset:2px}
+@media(max-width:1100px){
+  .dashboardShell .sideNav{width:216px}
+  .dashboardShell .contentPage.dashboardHome{padding:22px 20px 28px}
+  .dashboardMetrics{gap:12px}
+  .dashboardKpi{padding:14px}
+  .dashboardMainGrid,.dashboardLowerGrid{grid-template-columns:minmax(0,1.3fr) minmax(285px,1fr);gap:12px}
+  .dashboardOrderHead,.dashboardOrderRow{grid-template-columns:72px minmax(78px,1fr) 70px 96px 76px;gap:7px;padding:0 11px}
+}
+@media(max-width:850px){
+  .dashboardMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dashboardMainGrid,.dashboardLowerGrid{grid-template-columns:minmax(0,1fr)}
+  .dashboardQuickActions{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:680px){
+  .dashboardShell{display:block;min-height:100dvh}
+  .dashboardShell .sideNav{width:auto;height:54px;padding:0 14px;position:sticky;top:0;z-index:5;flex-direction:row;align-items:center;background:var(--dash-green)}
+  .dashboardShell .sideNav>.brand{font-size:11px}
+  .dashboardShell .sideNav>.brand .brandIcon{width:30px;height:30px}
+  .dashboardShell .sideNav .brand small,.dashboardShell .sideBottom{display:none}
+  .dashboardShell .navGroup{display:flex;position:fixed;z-index:7;left:0;right:0;bottom:0;margin:0;padding:5px 4px calc(5px + env(safe-area-inset-bottom));background:var(--dash-green);gap:2px}
+  .dashboardShell .navGroup .navLabel{display:none}
+  .dashboardShell .navGroup button{height:48px;min-width:0;flex:1;padding:3px 2px;flex-direction:column;justify-content:center;gap:3px;border-radius:5px;color:#d7e5dc;font-size:10px}
+  .dashboardShell .navGroup button svg{width:18px;height:18px}
+  .dashboardShell .navGroup button.active{background:#214c36;color:#fff}
+  .dashboardShell .mainColumn{min-height:calc(100dvh - 54px)}
+  .dashboardShell .dashboardTopbar{height:66px;padding:0 15px}
+  .dashboardWelcome h1{font-size:19px}
+  .dashboardWelcome p{font-size:12px}
+  .dashboardTopActions{gap:8px}
+  .dashboardDate{display:none}
+  .dashboardTopActions .subtleButton{height:34px;padding:0 9px;font-size:11px}
+  .dashboardTopActions .avatar{width:32px;height:32px}
+  .dashboardShell .contentPage.dashboardHome{padding:15px 12px calc(82px + env(safe-area-inset-bottom))}
+  .dashboardMetrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-bottom:12px}
+  .dashboardKpi{min-height:115px;padding:12px;border-radius:10px}
+  .dashboardKpiLabel{align-items:flex-start;font-size:12px}
+  .dashboardKpiIcon{width:30px;height:30px}
+  .dashboardKpiIcon svg{width:16px;height:16px}
+  .dashboardKpi>strong{margin-top:8px;font-size:20px}
+  .dashboardKpi>small{font-size:11px}
+  .dashboardMainGrid,.dashboardLowerGrid{gap:12px;margin-bottom:12px}
+  .dashboardPanel{border-radius:10px}
+  .dashboardPanelHeader{min-height:56px;padding:12px}
+  .dashboardPanelHeader h2{font-size:14px}
+  .dashboardPanelHeader p{font-size:11px}
+  .dashboardOrderHead{display:none}
+  .dashboardOrderRow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"identity amount" "channel status";gap:5px 8px;padding:9px 12px}
+  .orderIdentity{grid-area:identity}
+  .orderCustomer{display:none}
+  .orderChannel{grid-area:channel;font-size:11px}
+  .orderStatus{grid-area:status;justify-self:end}
+  .orderAmount{grid-area:amount}
+  .orderSource{padding:10px 12px 12px}
+  .orderSourceContent{min-height:104px;gap:15px}
+  .orderSourceRing{width:94px;height:94px}
+  .dashboardCashForm{grid-template-columns:minmax(0,1fr);gap:12px;padding:12px}
+  .dashboardCashForm .primary{grid-column:auto;width:100%;min-height:44px}
+  .dashboardQuickActions{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .dashboardQuickActions button{min-height:46px;padding:0 6px;gap:6px;font-size:12px}
+}
+.dashboardMainGrid{grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr);align-items:start}
+.dashboardLowerGrid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+.dashboardMainGrid>.dashboardPanel,.dashboardLowerGrid>.dashboardPanel{height:max-content}
+.orderSourcePanel .orderSourceContent{min-height:126px;justify-content:center;padding:10px 16px}
+.orderSourcePanel .orderSourceRing{width:104px;height:104px}
+@media(max-width:1100px){
+  .dashboardMainGrid{grid-template-columns:minmax(0,1.3fr) minmax(285px,1fr)}
+  .dashboardLowerGrid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:850px){
+  .dashboardMainGrid,.dashboardLowerGrid{grid-template-columns:minmax(0,1fr)}
+}
+
+/* POS selling workspace follows the DineDesk screen without adding unsupported channels or stock imagery. */
+.posShell{--pos-frame:#f4f6f3;--pos-border:#dfe6e0;--pos-rule:#edf1ed;--pos-ink:#17231b;--pos-muted:#64746a;background:var(--pos-frame)}
+.posShell .mainColumn{background:#f4f6f3}
+.posShell .posTopbar{height:62px;padding:0 24px;background:#fff;border-bottom:1px solid var(--pos-border)}
+.posShell .posBrand{gap:10px;color:var(--pos-ink);font-size:12px;letter-spacing:.04em}
+.posShell .posBrand .brandIcon{width:32px;height:32px;border-radius:7px;background:#0d2c1f;color:#fff}
+.posShell .posBrand small{font-size:10px;letter-spacing:.06em;color:#718076}
+.posShell .posRestaurant{color:#526257;border-color:#e1e8e2}
+.posShell .topActions{color:#536257;font-size:12px}
+.posShell .posLayout{grid-template-columns:72px minmax(0,1fr) 350px;min-height:calc(100vh - 62px);border:0;border-radius:0;background:#f7f8f6;overflow:visible}
+.posShell .posLayout.fullWorkspace{grid-template-columns:72px minmax(0,1fr)}
+.posShell .posRail{padding:16px 7px;background:#0d2c1f;border-right:0;gap:7px}
+.posShell .posRail button{min-height:60px;padding:6px 2px;border:0;border-left:3px solid transparent;border-radius:7px;color:#cad7ce;font-size:10px;gap:5px}
+.posShell .posRail button svg{width:19px;height:19px}
+.posShell .posRail button:hover{background:#173d2b;color:#fff}
+.posShell .posRail button.active{border-left-color:#8fcca0;background:#214c36;color:#fff}
+.posShell .workspace{padding:25px 24px 32px;background:#f7f8f6}
+.posShell .pageHeading{margin-bottom:20px}
+.posShell .pageHeading h1{font-size:26px;font-weight:600;letter-spacing:-.04em}
+.posShell .pageHeading .eyebrow{color:#66776c}
+.posShell .subtleButton{min-height:40px;border-color:#dfe6e0;border-radius:7px;background:#fff;color:#2c3b31}
+.posShell .tableLegend{margin:-5px 0 17px;gap:20px;color:#59685e}
+.posShell .floorPlan{grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:13px}
+.posShell .floorTable{min-height:118px;padding:16px;border-color:#dfe6e0;border-radius:9px;transition:border-color .14s,background .14s}
+.posShell .floorTable:hover:not(:disabled){border-color:#7ea88b;background:#f8fbf8}
+.posShell .floorTable:focus-visible{outline:3px solid #6ea780;outline-offset:2px}
+.posShell .floorTable.available{background:#fff;color:#1c2a20}
+.posShell .floorTable.occupied{border-color:#b8d7bf;background:#eaf5ec;color:#225b39}
+.posShell .floorTable.reserved{border-color:#ead9aa;background:#fff8e8;color:#72581d}
+.posShell .floorTable:disabled{opacity:1}
+.posShell .floorTableNumber{font-size:24px}
+.posShell .filterRow{margin-bottom:18px}
+.posShell .searchBox{height:44px;max-width:380px;border-color:#d9e2da;border-radius:7px;background:#fff}
+.posShell .searchBox input{font-size:14px}
+.posShell .chips button{min-height:40px;padding:0 12px;border-radius:6px;font-size:13px}
+.posShell .chips button.selected{background:#e8f2ea;color:#1e6034}
+.posShell .dishGrid{grid-template-columns:repeat(auto-fill,minmax(175px,1fr));gap:12px}
+.posShell .dishCard{min-height:150px;padding:15px;border-color:#dfe6e0;border-radius:9px;background:#fff}
+.posShell .dishCard:hover{border-color:#83ad8d;background:#fbfdfb}
+.posShell .dishName{font-size:14px}
+.posShell .dishDescription{font-size:12px}
+.posShell .dishBottom{font-size:14px}
+.posShell .dishBottom b{color:#17231b}
+.posShell .addMark{width:32px;height:32px;border-color:#d8e5da;background:#edf5ee;color:#23643a}
+.posShell .orderPanel{padding:21px 18px 18px;border-left:1px solid #dfe6e0;background:#fff}
+.posShell .orderHead{padding-bottom:17px;border-color:#e7ece8}
+.posShell .orderHead h2{font-size:18px}
+.posShell .orderLine{border-color:#edf1ed}
+.posShell .quantity button{width:34px;height:34px;border-radius:7px;border-color:#dfe6e0}
+.posShell .orderFoot{padding-top:14px;border-top:1px solid #e7ece8}
+.posShell .grandTotal{border-color:#dfe6e0}
+.posShell .grandTotal b{font-size:24px}
+.posShell .primary,.posCheckoutShell .primary{height:46px;border-radius:7px;background:#267a45;font-size:14px}
+.posShell .primary:hover,.posCheckoutShell .primary:hover{background:#1d6337}
+.posShell .mobileCartButton{background:#267a45}
+.posShell .mobileCartButton span{color:#1d6337}
+.posCheckoutShell{--pos-frame:#f4f6f3;min-height:100vh;background:#f4f6f3}
+.posCheckoutShell .posTopbar{height:62px;background:#fff;border-bottom:1px solid #dfe6e0}
+.posCheckoutShell .checkoutCard{border-color:#dfe6e0;border-radius:10px}
+.posCheckoutShell .paymentMethod.selected{border-color:#267a45;background:#edf5ee}
+@media(max-width:1100px) and (min-width:681px){
+  .posShell .posLayout{grid-template-columns:68px minmax(0,1fr) 300px}
+  .posShell .posLayout.fullWorkspace{grid-template-columns:68px minmax(0,1fr)}
+  .posShell .workspace{padding:22px 18px}
+}
+@media(max-width:900px) and (min-width:681px){
+  .posShell .posLayout{grid-template-columns:68px minmax(0,1fr) 280px}
+  .posShell .posLayout.fullWorkspace{grid-template-columns:68px minmax(0,1fr)}
+  .posShell .workspace{padding:20px 14px}
+}
+@media(max-width:680px){
+  .posShell .posTopbar{height:54px;padding:0 12px}
+  .posShell .posLayout{min-height:calc(100dvh - 54px);padding-bottom:82px}
+  .posShell .posRail{background:#0d2c1f;border-bottom:0}
+  .posShell .posRail button{min-height:50px;border-bottom:2px solid transparent;border-radius:6px;color:#cad7ce;font-size:10px}
+  .posShell .posRail button.active{border-bottom-color:#8fcca0;background:#214c36;color:#fff}
+  .posShell .workspace{padding:18px 14px 28px}
+  .posShell .floorPlan{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .posShell .floorTable{min-height:105px;padding:13px}
+  .posShell .tableLegend{flex-wrap:wrap;gap:8px 14px;font-size:11px}
+  .posShell .orderPanel.mobileOpen{background:#fff}
+  .posShell .mobileCartButton{height:50px}
+  .posCheckoutShell .posTopbar{height:54px}
+  .posCheckoutShell .posTopbar strong{display:none}
+}
