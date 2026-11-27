@@ -30,4 +30,14 @@ Use Node.js 22 and pnpm 10.12.1 for host development. Install dependencies with 
 
 There is no configured lint script or tracked GitHub Actions workflow at present. Run the focused checks relevant to a change; do not report checks that were not run. For frontend layout changes, build and browser-check the affected user flows at desktop, tablet and phone widths when the environment permits.
 
-Follow existing project patterns and the smallest complete change. For app-screen design work, also follow `.agents/skills/design-taste-frontend/SKILL.md` and its `references/app-screens.md`. For the lightweight Agile delivery workflow, use `.github/skills/pos-agile/SKILL.md`.
+## Required Agile workflow for new features and changes
+
+For every new feature, bug fix, or technical change, follow `.github/skills/pos-agile/SKILL.md`:
+
+1. **Understand:** identify the user/business outcome and inspect the relevant code and project rules.
+2. **Refine:** define short, observable acceptance conditions; identify dependencies and risks. Ask the owner when a material product decision is unresolved.
+3. **Prioritize and slice:** deliver the smallest complete, valuable end-to-end increment; avoid unrelated or speculative work.
+4. **Implement and verify:** make the change, run the focused tests/build, and browser-check affected UI workflows at desktop, tablet and phone widths when possible.
+5. **Review and adapt:** report what changed, what was verified, assumptions and remaining risks; use owner feedback to guide the next increment.
+
+Do not treat Agile as a mandate for Scrum roles, fixed-length sprints, ceremonies, estimates, boards, or issue creation unless the owner asks for them. Follow existing project patterns and keep the change minimal. For app-screen design work, also follow `.agents/skills/design-taste-frontend/SKILL.md` and its `references/app-screens.md`.
