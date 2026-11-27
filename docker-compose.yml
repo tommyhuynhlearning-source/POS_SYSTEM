@@ -53,6 +53,11 @@ services:
       TZ: ${APP_TIMEZONE:-UTC}
       CATALOG_URL: http://catalog:3001
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      SEPAY_MERCHANT_ID: ${SEPAY_MERCHANT_ID:-${Sepay_MERCHANT_ID:-}}
+      SEPAY_SECRET_KEY: ${SEPAY_SECRET_KEY:-${Sepay_Secrect_Key:-}}
+      SEPAY_IPN_SECRET: ${SEPAY_IPN_SECRET:-}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
+      CURRENCY: ${CURRENCY:-VND}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_SECURE: ${SMTP_SECURE:-false}
@@ -79,7 +84,7 @@ services:
     build:
       context: ./apps/web
       args:
-        VITE_CURRENCY: ${CURRENCY:-USD}
+        VITE_CURRENCY: ${CURRENCY:-VND}
         VITE_TIMEZONE: ${APP_TIMEZONE:-UTC}
     restart: unless-stopped
     ports:

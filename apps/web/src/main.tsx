@@ -71,11 +71,21 @@ async function api(path: string, init: RequestInit = {}) {
   if (!r.ok) throw Error(data.error || "Request failed");
   return data;
 }
+function storedQrCheckout() {
+  try {
+    return JSON.parse(sessionStorage.getItem("pos_qr_checkout") || "null");
+  } catch {
+    return null;
+  }
+}
 function App() {
   const path = location.pathname;
   const route = path.split("/").filter(Boolean)[0] || "login";
+  const savedQrCheckout = path === "/pos" ? storedQrCheckout() : null;
   const [page, setPage] = useState(
-    path.startsWith("/reserve/") || path.startsWith("/order/")
+    path === "/pos/payment" || savedQrCheckout?.orderId
+      ? "payment-return"
+      : path.startsWith("/reserve/") || path.startsWith("/order/")
       ? path.endsWith("/confirmed") && history.state?.reservation
         ? "reservationSuccess"
         : "reservation"
@@ -115,6 +125,20 @@ function App() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [mobileCart, setMobileCart] = useState(false);
+  const [sepayQrEnabled, setSepayQrEnabled] = useState(false);
+  const [paymentReturnOrderId, setPaymentReturnOrderId] = useState(
+    () =>
+      new URLSearchParams(location.search).get("orderId") ||
+      savedQrCheckout?.orderId ||
+      "",
+  );
+  const [paymentReturnResult, setPaymentReturnResult] = useState(
+    () => new URLSearchParams(location.search).get("result") || "",
+  );
+  const [qrPaymentStatus, setQrPaymentStatus] = useState<any>(null);
+  const [qrPaymentLoading, setQrPaymentLoading] = useState(false);
+  const [qrPaymentRetry, setQrPaymentRetry] = useState(0);
+  const [qrCancelLoading, setQrCancelLoading] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<
     "CASH" | "CARD" | "QR" | "GIFT"
   >("CASH");
@@ -180,7 +204,19 @@ function App() {
           ? location.pathname.endsWith("/confirmed") && confirmation
             ? "reservationSuccess"
             : "reservation"
-          : location.pathname.slice(1) || "pos",
+          : location.pathname === "/pos/payment"
+            ? "payment-return"
+            : location.pathname === "/pos" && storedQrCheckout()?.orderId
+              ? "payment-return"
+            : location.pathname.slice(1) || "pos",
+      );
+      setPaymentReturnOrderId(
+        new URLSearchParams(location.search).get("orderId") ||
+          storedQrCheckout()?.orderId ||
+          "",
+      );
+      setPaymentReturnResult(
+        new URLSearchParams(location.search).get("result") || "",
       );
     };
     addEventListener("popstate", f);
@@ -203,6 +239,10 @@ function App() {
           api(`/api/orders/${m.restaurant.id}/tables`),
           api(`/api/orders/${m.restaurant.id}/reservations`),
         ]);
+        const paymentOptions = await api(
+          `/api/orders/${m.restaurant.id}/payment-options`,
+        );
+        setSepayQrEnabled(paymentOptions.sepayQrEnabled === true);
         setTables(tableData);
         setReservations(reservationData);
         setOrders(await api(`/api/orders/${m.restaurant.id}`));
@@ -224,6 +264,70 @@ function App() {
   useEffect(() => {
     if (user) load(user);
   }, [user]);
+  const returnToCheckout = () => {
+    const saved = storedQrCheckout();
+    if (saved && typeof saved.cart === "object") setCart(saved.cart);
+    if (saved?.tableNumber != null)
+      setSelectedTable(Number(saved.tableNumber));
+    sessionStorage.removeItem("pos_qr_checkout");
+    setPaymentMethod("CASH");
+    setNotice("QR payment canceled. Choose cash or start another QR payment.");
+    history.replaceState({}, "", "/checkout");
+    setPage("checkout");
+  };
+  useEffect(() => {
+    const currentUser = user;
+    if (
+      page !== "payment-return" ||
+      !currentUser?.restaurantId ||
+      !paymentReturnOrderId
+    )
+      return;
+    const restaurantId = currentUser.restaurantId;
+    let stopped = false;
+    let timer = 0;
+    let attempts = 0;
+    const checkStatus = async () => {
+      setQrPaymentLoading(true);
+      try {
+        const status = await api(
+          `/api/orders/${restaurantId}/${paymentReturnOrderId}/sepay-status`,
+        );
+        if (stopped) return;
+        setQrPaymentStatus(status);
+        if (status.status === "PAID") {
+          sessionStorage.removeItem("pos_qr_checkout");
+          setCart({});
+          setSelectedTable(null);
+          setSuccess({ id: status.id, status: "PAID", paymentMethod: "QR" });
+          history.replaceState({}, "", "/pos");
+          setPage("success");
+          void load(currentUser);
+          return;
+        }
+        if (status.status === "CANCELLED") {
+          returnToCheckout();
+          return;
+        }
+        if (attempts < 20) {
+          attempts += 1;
+          timer = window.setTimeout(checkStatus, 2000);
+        } else {
+          setQrPaymentLoading(false);
+        }
+      } catch (error: any) {
+        if (!stopped) {
+          setNotice(error.message);
+          setQrPaymentLoading(false);
+        }
+      }
+    };
+    void checkStatus();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [page, user, paymentReturnOrderId, qrPaymentRetry]);
   useEffect(() => {
     if (page !== "pos" || !restaurant?.id) return;
     const timer = window.setInterval(
@@ -952,7 +1056,7 @@ function App() {
             {success?.paymentMethod === "COD"
               ? `Order ${success?.id?.slice(0, 8)} received. Pay cash when it arrives.`
               : success?.status === "PAID"
-                ? `Order ${success?.id?.slice(0, 8)} paid with cash.`
+                ? `Order ${success?.id?.slice(0, 8)} paid with ${success?.paymentMethod === "QR" ? "QR" : "cash"}.`
                 : `Order ${success?.id?.slice(0, 8)} is awaiting payment confirmation.`}
           </p>
           <button
@@ -1073,6 +1177,72 @@ function App() {
         </div>
       </main>
     );
+  const paymentReturnRestaurantId = user?.restaurantId;
+  if (page === "payment-return")
+    return (
+      <main className="posCheckoutShell" data-ui="pos-payment-return">
+        <header className="posTopbar">
+          <strong>
+            {restaurant?.name || user?.restaurantName || "Restaurant"} · QR
+            payment
+          </strong>
+        </header>
+        <section className="checkoutCard qrPaymentReturn">
+          <h1>Checking QR payment</h1>
+          <p>
+            {paymentReturnResult === "cancel"
+              ? "SePay returned from checkout. Confirm the order status here before taking another payment."
+              : paymentReturnResult === "error"
+                ? "SePay could not complete checkout. The server is checking whether any payment was received."
+                : "Waiting for SePay’s verified payment notification."}
+          </p>
+          <p className="paymentNote" role="status">
+            {qrPaymentStatus?.status === "PENDING_PAYMENT"
+              ? `Order is still awaiting payment. Do not collect cash until this QR order is canceled. Amount: ${money(qrPaymentStatus.totalMinor)}.`
+              : qrPaymentLoading
+                ? "Checking order status…"
+                : notice || "Payment status is not available yet."}
+          </p>
+          {notice && <p className="error">{notice}</p>}
+          <div className="qrPaymentActions">
+            <button
+              className="primary full"
+              disabled={qrPaymentLoading || qrCancelLoading}
+              onClick={() => setQrPaymentRetry((current) => current + 1)}
+            >
+              Check payment status
+            </button>
+            <button
+              className="subtleButton"
+              disabled={qrCancelLoading || !paymentReturnOrderId}
+              onClick={async () => {
+                if (!paymentReturnRestaurantId) {
+                  setNotice("Sign in again to manage this QR payment.");
+                  return;
+                }
+                setQrCancelLoading(true);
+                try {
+                  await api(
+                    `/api/orders/${paymentReturnRestaurantId}/${paymentReturnOrderId}/cancel-sepay`,
+                    { method: "POST" },
+                  );
+                  returnToCheckout();
+                } catch (error: any) {
+                  setNotice(error.message);
+                  setQrPaymentRetry((current) => current + 1);
+                } finally {
+                  setQrCancelLoading(false);
+                }
+              }}
+            >
+              {qrCancelLoading
+                ? "Canceling QR payment…"
+                : "Cancel QR payment and return to checkout"}
+            </button>
+          </div>
+        </section>
+      </main>
+    );
   if (page === "checkout" && user) {
     return (
       <main className="posCheckoutShell" data-ui="pos-checkout">
@@ -1096,6 +1266,50 @@ function App() {
           onSubmit={async (e) => {
             e.preventDefault();
             setLoading(true);
+            if (paymentMethod === "QR") {
+              sessionStorage.setItem(
+                "pos_qr_checkout",
+                JSON.stringify({ cart, tableNumber: selectedTable }),
+              );
+              try {
+                const payment = await api("/api/orders/staff/qr-checkouts", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    tableNumber: selectedTable,
+                    items: picked.map((x) => ({
+                      id: x.id,
+                      quantity: cart[x.id],
+                    })),
+                  }),
+                });
+                sessionStorage.setItem(
+                  "pos_qr_checkout",
+                  JSON.stringify({
+                    cart,
+                    tableNumber: selectedTable,
+                    orderId: payment.orderId,
+                  }),
+                );
+                const form = document.createElement("form");
+                form.method = "POST";
+                form.action = payment.checkoutUrl;
+                form.style.display = "none";
+                for (const [name, value] of Object.entries(payment.fields)) {
+                  const input = document.createElement("input");
+                  input.type = "hidden";
+                  input.name = name;
+                  input.value = String(value);
+                  form.appendChild(input);
+                }
+                document.body.appendChild(form);
+                form.submit();
+              } catch (x: any) {
+                sessionStorage.removeItem("pos_qr_checkout");
+                setNotice(x.message);
+                setLoading(false);
+              }
+              return;
+            }
             try {
               const d = await api("/api/orders/staff", {
                 method: "POST",
@@ -1163,7 +1377,13 @@ function App() {
                           : "Gift"}
                   </span>
                   <small>
-                    {method === "CASH" ? "Available now" : "Setup required"}
+                    {method === "CASH"
+                      ? "Available now"
+                      : method === "QR"
+                        ? sepayQrEnabled
+                          ? "SePay Sandbox"
+                          : "Configure SePay first"
+                        : "Setup required"}
                   </small>
                 </button>
               ))}
@@ -1175,19 +1395,30 @@ function App() {
               : paymentMethod === "CARD"
                 ? "Card payments need a connected card terminal or provider."
                 : paymentMethod === "QR"
-                  ? "QR payments need a configured payment provider."
+                  ? sepayQrEnabled
+                    ? "SePay Sandbox opens a bank-transfer checkout. The order is paid only after the server verifies SePay’s IPN."
+                    : "SePay Sandbox QR needs merchant credentials and a configured IPN secret."
                   : "Gift card balance and redemption are not set up yet."}
           </p>
           {notice && <p className="error">{notice}</p>}
           <button
             className="primary full"
-            disabled={!picked.length || loading || paymentMethod !== "CASH"}
+            disabled={
+              !picked.length ||
+              loading ||
+              (paymentMethod !== "CASH" &&
+                !(paymentMethod === "QR" && sepayQrEnabled))
+            }
           >
             {loading
-              ? "Saving…"
+              ? paymentMethod === "QR"
+                ? "Opening SePay…"
+                : "Saving…"
               : paymentMethod === "CASH"
                 ? "Confirm cash received"
-                : paymentMethod + " unavailable"}{" "}
+                : paymentMethod === "QR"
+                  ? "Continue to SePay Sandbox"
+                  : paymentMethod + " unavailable"}{" "}
             <ArrowRight size={16} />
           </button>
         </form>

@@ -2,7 +2,10 @@ import express from "express";
 import cors from "cors";
 import nodemailer from "nodemailer";
 import jwt from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { SePayPgClient } from "sepay-pg-node";
+import { matchesSepaySecret, parseSepayPaidEvent } from "./sepay";
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: "32kb" }));
@@ -19,6 +22,31 @@ const pool = new Pool(
 );
 const secret = process.env.JWT_SECRET!;
 const catalog = process.env.CATALOG_URL || "http://localhost:3001";
+const merchantId =
+  process.env.SEPAY_MERCHANT_ID || process.env.Sepay_MERCHANT_ID || "";
+const merchantSecret =
+  process.env.SEPAY_SECRET_KEY || process.env.Sepay_Secrect_Key || "";
+const sepay =
+  merchantId && merchantSecret
+    ? new SePayPgClient({
+        env: "sandbox",
+        merchant_id: merchantId,
+        secret_key: merchantSecret,
+      })
+    : null;
+const sepayIpnSecret = process.env.SEPAY_IPN_SECRET || "";
+const appCurrency = (process.env.CURRENCY || "VND").toUpperCase();
+const appPublicUrl = process.env.APP_PUBLIC_URL || "http://localhost:8080";
+const sepayQrEnabled = () =>
+  Boolean(sepay && sepayIpnSecret && appCurrency === "VND");
+
+function paymentReturnUrl(orderId: string, result: string) {
+  const url = new URL("/pos/payment", appPublicUrl);
+  url.searchParams.set("orderId", orderId);
+  url.searchParams.set("result", result);
+  return url.toString();
+}
+
 async function init() {
   await pool.query(
     `CREATE TABLE IF NOT EXISTS orders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),restaurant_id uuid NOT NULL,customer_name text NOT NULL,customer_phone text NOT NULL,customer_address text NOT NULL,customer_email text NOT NULL DEFAULT '',sms_consent boolean NOT NULL DEFAULT false,email_consent boolean NOT NULL DEFAULT false,total_minor integer NOT NULL,status text NOT NULL DEFAULT 'PENDING_PAYMENT',payment_method text,source text NOT NULL DEFAULT 'POS',created_at timestamptz NOT NULL DEFAULT now());CREATE TABLE IF NOT EXISTS order_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,dish_id uuid NOT NULL,dish_name text NOT NULL,unit_price_minor integer NOT NULL,quantity integer NOT NULL CHECK(quantity>0));CREATE TABLE IF NOT EXISTS receipts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),order_id uuid UNIQUE NOT NULL REFERENCES orders(id) ON DELETE CASCADE,restaurant_id uuid NOT NULL,receipt_number text UNIQUE NOT NULL,amount_minor integer NOT NULL,status text NOT NULL DEFAULT 'PENDING_PAYMENT',payment_method text,created_at timestamptz NOT NULL DEFAULT now());`,
@@ -28,6 +56,9 @@ async function init() {
   );
   await pool.query(
     `ALTER TABLE orders ADD COLUMN IF NOT EXISTS table_number integer; CREATE TABLE IF NOT EXISTS table_sessions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),restaurant_id uuid NOT NULL,table_number integer NOT NULL,opened_at timestamptz NOT NULL DEFAULT now(),closed_at timestamptz); CREATE UNIQUE INDEX IF NOT EXISTS one_open_session_per_table ON table_sessions(restaurant_id,table_number) WHERE closed_at IS NULL; CREATE TABLE IF NOT EXISTS reservations(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),restaurant_id uuid NOT NULL,table_number integer NOT NULL,customer_name text NOT NULL,customer_phone text NOT NULL,party_size integer NOT NULL,start_at timestamptz NOT NULL,end_at timestamptz NOT NULL,status text NOT NULL DEFAULT 'CONFIRMED',created_at timestamptz NOT NULL DEFAULT now()); CREATE INDEX IF NOT EXISTS reservations_by_time ON reservations(restaurant_id,start_at,end_at) WHERE status IN ('CONFIRMED','SEATED')`,
+  );
+  await pool.query(
+    `ALTER TABLE orders ADD COLUMN IF NOT EXISTS sepay_invoice_number text; ALTER TABLE orders ADD COLUMN IF NOT EXISTS sepay_transaction_id text; CREATE UNIQUE INDEX IF NOT EXISTS orders_sepay_invoice_unique ON orders(sepay_invoice_number) WHERE sepay_invoice_number IS NOT NULL; CREATE UNIQUE INDEX IF NOT EXISTS orders_sepay_transaction_unique ON orders(sepay_transaction_id) WHERE sepay_transaction_id IS NOT NULL`,
   );
 }
 function auth(
@@ -45,6 +76,78 @@ function auth(
   }
 }
 app.get("/health", (_q, r) => r.json({ ok: true }));
+
+app.post("/api/sepay/ipn", async (req, res) => {
+  if (!sepayIpnSecret)
+    return res.status(503).json({ error: "SePay IPN is not configured" });
+  if (!matchesSepaySecret(req.header("X-Secret-Key"), sepayIpnSecret))
+    return res.status(401).json({ error: "Invalid SePay IPN secret" });
+  if (req.body?.notification_type !== "ORDER_PAID")
+    return res.json({ success: true });
+
+  const event = parseSepayPaidEvent(req.body);
+  if (!event)
+    return res.status(400).json({ error: "Invalid SePay payment notification" });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const order = await client.query(
+      `SELECT id,restaurant_id,table_number,total_minor,status,sepay_transaction_id FROM orders WHERE sepay_invoice_number=$1 AND payment_method='QR' FOR UPDATE`,
+      [event.invoiceNumber],
+    );
+    if (!order.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "SePay order not found" });
+    }
+    const current = order.rows[0];
+    if (Number(current.total_minor) !== event.amount) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "SePay payment amount mismatch" });
+    }
+    if (current.status === "PAID") {
+      await client.query("COMMIT");
+      if (current.sepay_transaction_id !== event.transactionId)
+        console.error("Additional SePay payment reported for paid order", current.id);
+      return res.json({ success: true });
+    }
+    if (!["PENDING_PAYMENT", "CANCELLED"].includes(current.status)) {
+      await client.query("COMMIT");
+      return res.json({ success: true });
+    }
+
+    await client.query(
+      `UPDATE orders SET status='PAID',sepay_transaction_id=$2 WHERE id=$1`,
+      [current.id, event.transactionId],
+    );
+    await client.query(
+      `UPDATE receipts SET status='PAID',payment_method='QR' WHERE order_id=$1`,
+      [current.id],
+    );
+    if (current.table_number !== null) {
+      await client.query(
+        `UPDATE table_sessions SET closed_at=now() WHERE restaurant_id=$1 AND table_number=$2 AND closed_at IS NULL`,
+        [current.restaurant_id, current.table_number],
+      );
+      await client.query(
+        `UPDATE reservations SET status='COMPLETED' WHERE restaurant_id=$1 AND table_number=$2 AND status='SEATED'`,
+        [current.restaurant_id, current.table_number],
+      );
+    }
+    await client.query("COMMIT");
+    res.json({ success: true });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error(
+      "Could not process SePay IPN",
+      error instanceof Error ? error.message : "Unknown error",
+    );
+    res.status(500).json({ error: "Could not process SePay payment" });
+  } finally {
+    client.release();
+  }
+});
+
 async function publicRestaurant(slug: string) {
   const response = await fetch(
     `${catalog}/api/catalog/public/${encodeURIComponent(slug)}`,
@@ -58,6 +161,11 @@ function validDate(value: unknown): value is string {
   const date = new Date(`${value}T00:00:00Z`);
   return (
     !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+function validUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    value,
   );
 }
 function scheduledSlots(openingTime: string, closingTime: string) {
@@ -195,6 +303,12 @@ app.get("/api/orders/:restaurantId/reservations", auth, async (req, res) => {
     [req.params.restaurantId],
   );
   res.json(q.rows);
+});
+app.get("/api/orders/:restaurantId/payment-options", auth, (req, res) => {
+  const user = (req as any).user;
+  if (user.role !== "OWNER" || user.restaurantId !== req.params.restaurantId)
+    return res.status(403).json({ error: "Not allowed" });
+  res.json({ sepayQrEnabled: sepayQrEnabled() });
 });
 app.get("/api/orders/:restaurantId/tables", auth, async (req, res) => {
   const user = (req as any).user;
@@ -377,6 +491,242 @@ app.post("/api/orders", async (req, res) => {
     res.status(500).json({ error: "Could not create order" });
   }
 });
+app.post("/api/orders/staff/qr-checkouts", auth, async (req, res) => {
+  const user = (req as any).user;
+  if (user.role !== "OWNER" || !user.restaurantId)
+    return res.status(403).json({ error: "Restaurant owner only" });
+  if (!sepayQrEnabled() || !sepay)
+    return res.status(503).json({
+      error:
+        "SePay Sandbox QR needs merchant credentials, an IPN secret, and VND currency.",
+    });
+
+  const items = req.body.items;
+  if (!Array.isArray(items) || !items.length || items.length > 50)
+    return res.status(400).json({ error: "Choose at least one dish" });
+  const requested = items.map((item: any) => ({
+    id: String(item.id),
+    quantity: Number(item.quantity),
+  }));
+  if (
+    requested.some(
+      (item) =>
+        !Number.isInteger(item.quantity) ||
+        item.quantity < 1 ||
+        item.quantity > 99,
+    )
+  )
+    return res.status(400).json({ error: "Invalid quantity" });
+
+  const tableNumber =
+    req.body.tableNumber == null ? null : Number(req.body.tableNumber);
+  if (
+    tableNumber !== null &&
+    (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 200)
+  )
+    return res.status(400).json({ error: "Invalid table" });
+
+  try {
+    const menuResponse = await fetch(
+      `${catalog}/api/catalog/restaurants/${user.restaurantId}/dishes`,
+      { headers: { Authorization: req.headers.authorization || "" } },
+    );
+    if (!menuResponse.ok)
+      return res.status(400).json({ error: "Could not verify the current menu" });
+    const menu: any[] = await menuResponse.json();
+    const dishes = new Map<string, any>(
+      menu.filter((dish) => dish.available).map((dish) => [dish.id, dish]),
+    );
+    if (requested.some((item) => !dishes.has(item.id)))
+      return res
+        .status(400)
+        .json({ error: "A selected dish is no longer available" });
+
+    const lines = requested.map((item) => {
+      const dish = dishes.get(item.id);
+      return {
+        ...item,
+        name: dish.name,
+        price: Number(dish.priceMinor),
+      };
+    });
+    const total = lines.reduce(
+      (sum, line) => sum + line.quantity * line.price,
+      0,
+    );
+    if (!Number.isSafeInteger(total) || total <= 0)
+      return res.status(400).json({ error: "Order total is invalid" });
+
+    const orderId = randomUUID();
+    const invoiceNumber = `POS-${orderId}`;
+    const checkoutFields = sepay.checkout.initOneTimePaymentFields({
+      operation: "PURCHASE",
+      payment_method: "BANK_TRANSFER",
+      order_invoice_number: invoiceNumber,
+      order_amount: total,
+      currency: "VND",
+      order_description: `POS order ${invoiceNumber}`,
+      success_url: paymentReturnUrl(orderId, "success"),
+      error_url: paymentReturnUrl(orderId, "error"),
+      cancel_url: paymentReturnUrl(orderId, "cancel"),
+    });
+    const checkoutUrl = sepay.checkout.initCheckoutUrl();
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtext($1),hashtext(COALESCE($2::text,'quick-sale')))`,
+        [user.restaurantId, tableNumber],
+      );
+      if (tableNumber !== null) {
+        const session = await client.query(
+          `SELECT id FROM table_sessions WHERE restaurant_id=$1 AND table_number=$2 AND closed_at IS NULL FOR UPDATE`,
+          [user.restaurantId, tableNumber],
+        );
+        if (!session.rowCount) {
+          await client.query("ROLLBACK");
+          return res.status(409).json({ error: "Open the table before checkout" });
+        }
+      }
+      const pending = await client.query(
+        `SELECT id FROM orders WHERE restaurant_id=$1 AND table_number IS NOT DISTINCT FROM $2 AND status='PENDING_PAYMENT' AND payment_method='QR' FOR UPDATE`,
+        [user.restaurantId, tableNumber],
+      );
+      if (pending.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: "Cancel the existing QR payment before starting another one.",
+        });
+      }
+
+      await client.query(
+        `INSERT INTO orders(id,restaurant_id,customer_name,customer_phone,customer_address,total_minor,status,payment_method,table_number,sepay_invoice_number) VALUES($1,$2,'In-store sale','','',$3,'PENDING_PAYMENT','QR',$4,$5)`,
+        [orderId, user.restaurantId, total, tableNumber, invoiceNumber],
+      );
+      await client.query(
+        `INSERT INTO receipts(order_id,restaurant_id,receipt_number,amount_minor,status,payment_method) VALUES($1,$2,$3,$4,'PENDING_PAYMENT','QR')`,
+        [orderId, user.restaurantId, `R-${orderId}`, total],
+      );
+      for (const line of lines)
+        await client.query(
+          `INSERT INTO order_items(order_id,dish_id,dish_name,unit_price_minor,quantity) VALUES($1,$2,$3,$4,$5)`,
+          [orderId, line.id, line.name, line.price, line.quantity],
+        );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
+
+    res.status(201).json({
+      orderId,
+      checkoutUrl,
+      fields: checkoutFields,
+    });
+  } catch (error) {
+    console.error(
+      "Could not create SePay checkout",
+      error instanceof Error ? error.message : "Unknown error",
+    );
+    res.status(500).json({ error: "Could not start SePay QR checkout" });
+  }
+});
+app.get(
+  "/api/orders/:restaurantId/:orderId/sepay-status",
+  auth,
+  async (req, res) => {
+    const user = (req as any).user;
+    if (user.role !== "OWNER" || user.restaurantId !== req.params.restaurantId)
+      return res.status(403).json({ error: "Not allowed" });
+    const orderId = req.params.orderId;
+    if (typeof orderId !== "string" || !validUuid(orderId))
+      return res.status(400).json({ error: "Invalid QR order" });
+    const order = await pool.query(
+      `SELECT id,status,total_minor AS "totalMinor",payment_method AS "paymentMethod" FROM orders WHERE id=$1 AND restaurant_id=$2 AND payment_method='QR'`,
+      [orderId, req.params.restaurantId],
+    );
+    if (!order.rowCount)
+      return res.status(404).json({ error: "QR order not found" });
+    res.json(order.rows[0]);
+  },
+);
+app.post(
+  "/api/orders/:restaurantId/:orderId/cancel-sepay",
+  auth,
+  async (req, res) => {
+    const user = (req as any).user;
+    if (user.role !== "OWNER" || user.restaurantId !== req.params.restaurantId)
+      return res.status(403).json({ error: "Not allowed" });
+    const orderId = req.params.orderId;
+    if (typeof orderId !== "string" || !validUuid(orderId))
+      return res.status(400).json({ error: "Invalid QR order" });
+    if (!sepay)
+      return res.status(503).json({ error: "SePay Sandbox is not configured" });
+
+    const order = await pool.query(
+      `SELECT sepay_invoice_number,status FROM orders WHERE id=$1 AND restaurant_id=$2 AND payment_method='QR'`,
+      [orderId, req.params.restaurantId],
+    );
+    if (!order.rowCount)
+      return res.status(404).json({ error: "QR order not found" });
+    if (order.rows[0].status === "PAID")
+      return res.status(409).json({ error: "This QR order is already paid" });
+    if (order.rows[0].status === "CANCELLED")
+      return res.json({ status: "CANCELLED" });
+    if (order.rows[0].status !== "PENDING_PAYMENT")
+      return res.status(409).json({ error: "QR order cannot be cancelled" });
+
+    try {
+      await sepay.order.cancel(order.rows[0].sepay_invoice_number);
+    } catch {
+      const current = await pool.query(
+        `SELECT status FROM orders WHERE id=$1 AND restaurant_id=$2`,
+        [req.params.orderId, req.params.restaurantId],
+      );
+      if (current.rows[0]?.status === "PAID")
+        return res.status(409).json({ error: "This QR order is already paid" });
+      console.error("SePay could not cancel QR order", req.params.orderId);
+      return res.status(502).json({ error: "Could not cancel SePay QR payment" });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const cancelled = await client.query(
+        `UPDATE orders SET status='CANCELLED' WHERE id=$1 AND restaurant_id=$2 AND status='PENDING_PAYMENT' RETURNING id`,
+        [req.params.orderId, req.params.restaurantId],
+      );
+      if (!cancelled.rowCount) {
+        await client.query("ROLLBACK");
+        const current = await pool.query(
+          `SELECT status FROM orders WHERE id=$1 AND restaurant_id=$2`,
+          [req.params.orderId, req.params.restaurantId],
+        );
+        if (current.rows[0]?.status === "PAID")
+          return res.status(409).json({ error: "This QR order is already paid" });
+        return res.status(409).json({ error: "QR order status has changed" });
+      }
+      await client.query(
+        `UPDATE receipts SET status='CANCELLED' WHERE order_id=$1`,
+        [req.params.orderId],
+      );
+      await client.query("COMMIT");
+      res.json({ status: "CANCELLED" });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      console.error(
+        "Could not record SePay cancellation",
+        error instanceof Error ? error.message : "Unknown error",
+      );
+      res.status(500).json({ error: "Could not cancel QR payment" });
+    } finally {
+      client.release();
+    }
+  },
+);
 app.post("/api/orders/staff", auth, async (req, res) => {
   try {
     const u = (req as any).user;
@@ -431,6 +781,10 @@ app.post("/api/orders/staff", auth, async (req, res) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtext($1),hashtext(COALESCE($2::text,'quick-sale')))`,
+        [u.restaurantId, tableNumber],
+      );
       if (tableNumber !== null) {
         const session = await client.query(
           `SELECT id FROM table_sessions WHERE restaurant_id=$1 AND table_number=$2 AND closed_at IS NULL FOR UPDATE`,
@@ -442,6 +796,16 @@ app.post("/api/orders/staff", auth, async (req, res) => {
             .status(409)
             .json({ error: "Open the table before checkout" });
         }
+      }
+      const pending = await client.query(
+        `SELECT id FROM orders WHERE restaurant_id=$1 AND table_number IS NOT DISTINCT FROM $2 AND status='PENDING_PAYMENT' AND payment_method='QR' FOR UPDATE`,
+        [u.restaurantId, tableNumber],
+      );
+      if (pending.rowCount) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: "Cancel the pending QR payment before collecting cash.",
+        });
       }
       const order = await client.query(
         `INSERT INTO orders(restaurant_id,customer_name,customer_phone,customer_address,total_minor,status,payment_method,table_number) VALUES($1,'In-store sale','','',$2,'PAID','CASH',$3) RETURNING id,status,total_minor AS "totalMinor",table_number AS "tableNumber"`,
